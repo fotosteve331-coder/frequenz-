@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Frequenzen">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>Frequenzen</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--ink:#000;--dim:#6c6c70;--fill:#e4e4e9;--seg:#fff;--line:#e2e2e7;--blue:#0071e3;--red:#d70015;--on:#34c759}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--ink:#fff;--dim:#98989f;--fill:#2c2c2e;--seg:#636366;--line:#2f2f32;--blue:#0a84ff;--red:#ff453a;--on:#30d158}}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:12px;max-width:1100px;margin-inline:auto;background:var(--bg);color:var(--ink);font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",system-ui,sans-serif;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1{margin:4px 4px 0;font-size:34px;line-height:1.15;font-weight:700;letter-spacing:-.02em}
+.card{background:var(--card);border-radius:22px}
+#top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding:16px 20px}
+#hz{font-size:clamp(40px,11.5vw,80px);font-weight:600;line-height:1.05;letter-spacing:-.035em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#note{font-size:clamp(26px,7vw,44px);font-weight:600;line-height:1.1;color:var(--blue)}
+#top>div:last-child{text-align:right;flex:none}#cents{white-space:pre-line;min-height:2.7em}
+.sub{color:var(--dim);font-size:15px;min-height:1.35em}
+#graph{flex:1;display:flex;flex-direction:column;padding:12px 8px 8px}
+#bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 8px 8px}
+#seg{display:flex;flex:none;background:var(--fill);border-radius:12px;padding:2px}
+#seg button{height:40px;padding:0 16px;border-radius:10px;background:none;font-size:15px;font-weight:500}
+#seg button[aria-pressed=true]{background:var(--seg);box-shadow:0 1px 4px #0002}
+#wrap{flex:1;position:relative;min-height:230px}
+canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:48px;padding:0 20px;text-align:left}
+.row+.row:not([hidden]){box-shadow:inset 0 1px var(--line)}
+button,select{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+select{max-width:65%;height:44px;color:var(--dim);text-align:right;text-overflow:ellipsis}
+option{color:#000;background:#fff}
+button:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.sw::after{content:"";flex:none;width:51px;height:31px;border-radius:16px;background:radial-gradient(circle at 15.5px 50%,#fff 13px,#0000 13.6px) var(--seg-off,#b9b9c0)}
+.sw[aria-pressed=true]::after{background:radial-gradient(circle at 35.5px 50%,#fff 13px,#0000 13.6px) var(--on)}
+@media(prefers-color-scheme:dark){.sw::after{--seg-off:#48484a}}
+#acts{display:flex;gap:12px}
+#acts button{flex:1;height:52px;border-radius:26px;font-weight:600}
+#go{background:var(--blue);color:#fff}
+#go.on{background:var(--fill);color:var(--red)}
+#freeze{background:var(--fill)}
+#freeze[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#msg{margin:0;text-align:center;color:var(--dim);font-size:15px}
+#msg:empty{display:none}
+</style>
+</head>
+<body>
+<h1>Frequenzen</h1>
+<section class="card" id="top">
+  <div><div class="sub">Lauteste Frequenz</div><div id="hz">– Hz</div></div>
+  <div><div id="note">–</div><div class="sub" id="cents"></div></div>
+</section>
+<section class="card" id="graph">
+  <div id="bar"><div id="seg"><button id="curve" aria-pressed="true">Kurve</button><button id="mode" aria-pressed="false">Terzbänder</button></div><div class="sub" id="cursor"></div></div>
+  <div id="wrap"><canvas id="cv" role="img" aria-label="Live-Spektrum von 20 Hz bis 20 kHz"></canvas></div>
+</section>
+<p id="msg" role="status">Auf Start tippen und das Mikrofon erlauben.</p>
+<div id="acts"><button id="go">Start</button><button id="freeze" aria-pressed="false">Einfrieren</button></div>
+<section class="card">
+  <button class="row sw" id="hold" aria-pressed="true">Spitzen halten</button>
+  <label class="row" id="devRow" hidden>Eingang<select id="dev"></select></label>
+  <label class="row" id="chanRow" hidden>Kanal<select id="chan"></select></label>
+</section>
+<script>
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d');
+const LO = 20, HI = 20000, TOP = 0, BOT = -110, QUIET = -85;
+const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','H'];
+let ac, stream, source, splitter, an, data, peaks, bandPeaks = [], running = false, busy = false, mouse = null, lastText = 0;
+
+let C;
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const paint = () => C = dark.matches
+  ? { main: '#0a84ff', soft: '#0a84ff40', peak: '#98989f', grid: '#2f2f32', dim: '#98989f' }
+  : { main: '#0071e3', soft: '#0071e333', peak: '#8e8e93', grid: '#e2e2e7', dim: '#6c6c70' };
+paint();
+dark.addEventListener('change', paint);
+const pressed = b => b.getAttribute('aria-pressed') === 'true';
+const fmt = f => f < 1000 ? f.toFixed(1).replace('.', ',') + ' Hz' : (f / 1000).toFixed(2).replace('.', ',') + ' kHz';
+const resetPeaks = () => { if (peaks) peaks.fill(-200); bandPeaks = []; };
+
+function stop(text) {
+  running = false;
+  if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  if (ac) ac.close();
+  stream = ac = source = splitter = null;
+  $('go').textContent = 'Start'; $('go').className = '';
+  $('msg').textContent = text;
+}
+
+function connectChannel() {
+  source.disconnect();
+  splitter.disconnect();
+  if ($('chan').value === 'mix') source.connect(an);
+  else { source.connect(splitter); splitter.connect(an, +$('chan').value); }
+  resetPeaks();
+}
+
+async function start(id) {
+  if (busy) return;
+  busy = true;
+  if (running) stop('');
+  try {
+    if (!navigator.mediaDevices) throw { name: 'NoApi' };
+    // Sprachfilter aus, sonst verfälscht der Browser das Spektrum
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      deviceId: id ? { exact: id } : undefined,
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+      channelCount: { ideal: 18 }
+    } });
+    ac = new AudioContext();
+    await ac.resume();
+    const track = stream.getAudioTracks()[0], set = track.getSettings();
+    source = ac.createMediaStreamSource(stream);
+    const n = Math.min(32, Math.max(1, set.channelCount || 1));
+    splitter = ac.createChannelSplitter(n);
+    an = ac.createAnalyser();
+    an.fftSize = 16384;
+    an.smoothingTimeConstant = 0.75;
+    data = new Float32Array(an.frequencyBinCount);
+    peaks = new Float32Array(an.frequencyBinCount);
+
+    const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    $('dev').replaceChildren(...list.map((d, i) => new Option(d.label || 'Eingang ' + (i + 1), d.deviceId)));
+    if (set.deviceId) $('dev').value = set.deviceId;
+    $('devRow').hidden = false;
+
+    const opts = [];
+    if (n <= 2) opts.push(new Option(n === 1 ? 'Mono' : 'Beide Kanäle', 'mix'));
+    if (n > 1) for (let i = 0; i < n; i++) opts.push(new Option('Kanal ' + (i + 1), i));
+    $('chan').replaceChildren(...opts);
+    $('chanRow').hidden = n === 1;
+    connectChannel();
+
+    track.onended = () => stop('Der Eingang wurde getrennt. Neu starten, sobald er wieder da ist.');
+    running = true;
+    $('freeze').setAttribute('aria-pressed', 'false');
+    $('go').textContent = 'Stopp'; $('go').className = 'on';
+    $('msg').textContent = '';
+  } catch (e) {
+    const why = {
+      NotAllowedError: 'Mikrofon nicht erlaubt. Bitte in den Browser-Einstellungen für diese Seite freigeben und neu starten.',
+      NotFoundError: 'Kein Mikrofon gefunden. Ist es angeschlossen?',
+      NotReadableError: 'Der Eingang ist belegt. Andere Audioprogramme schließen und neu starten.',
+      OverconstrainedError: 'Dieser Eingang ist nicht mehr da. Neu starten.',
+      NoApi: 'Dieser Browser gibt hier kein Mikrofon frei. Die Seite muss über einen https-Link geöffnet sein.'
+    }[e.name] || 'Start hat nicht geklappt: ' + (e.message || e.name);
+    stop(why);
+  }
+  busy = false;
+}
+
+// Lauteste Stelle, zwischen den FFT-Linien interpoliert
+function loudest(step) {
+  let k = 0, m = -Infinity;
+  for (let i = Math.ceil(LO / step); i < Math.min(data.length - 1, HI / step); i++) if (data[i] > m) { m = data[i]; k = i; }
+  if (m < QUIET) return null;
+  const a = data[k - 1], b = data[k], c = data[k + 1], q = a - 2 * b + c;
+  const d = isFinite(q) && q ? Math.max(-.5, Math.min(.5, .5 * (a - c) / q)) : 0;
+  return { f: (k + d) * step, db: m };
+}
+
+function showText(p) {
+  if (!p) { $('hz').textContent = '– Hz'; $('note').textContent = '–'; $('cents').textContent = 'Zu leise'; return; }
+  const midi = 69 + 12 * Math.log2(p.f / 440), r = Math.round(midi), c = Math.round((midi - r) * 100);
+  $('hz').textContent = fmt(p.f);
+  $('note').textContent = NOTES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1);
+  $('cents').textContent = (c > 0 ? '+' : '') + c + ' Cent\n' + Math.round(p.db) + ' dBFS';
+}
+
+function draw(t) {
+  requestAnimationFrame(draw);
+  const W = cv.clientWidth, H = cv.clientHeight, r = devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * r) || cv.height !== Math.round(H * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r); }
+  g.setTransform(r, 0, 0, r, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const L = 48, R = W - 24, B = H - 28, T = 8, span = Math.log(HI / LO);
+  const X = f => L + Math.log(f / LO) / span * (R - L);
+  const F = x => LO * Math.exp((x - L) / (R - L) * span);
+  const Y = d => T + (TOP - Math.max(BOT, Math.min(TOP, d))) / (TOP - BOT) * (B - T);
+
+  g.font = '13px -apple-system,Inter,"Segoe UI",sans-serif';
+  g.lineWidth = 1; g.strokeStyle = C.grid; g.fillStyle = C.dim;
+  g.textAlign = 'center';
+  for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) {
+    g.beginPath(); g.moveTo(X(f), T); g.lineTo(X(f), B); g.stroke();
+    g.fillText(f < 1000 ? f : f / 1000 + 'k', X(f), H - 8);
+  }
+  g.textAlign = 'right';
+  for (let d = -20; d > BOT; d -= 20) {
+    g.beginPath(); g.moveTo(L, Y(d)); g.lineTo(R, Y(d)); g.stroke();
+    g.fillText(d, L - 8, Y(d) + 4);
+  }
+
+  if (data && an) {
+    const step = an.context.sampleRate / an.fftSize, frozen = pressed($('freeze'));
+    if (running && !frozen) {
+      an.getFloatFrequencyData(data);
+      for (let i = 0; i < data.length; i++) peaks[i] = Math.max(data[i], peaks[i]);
+      if (t - lastText > 120) { showText(loudest(step)); lastText = t; }
+    }
+    const hold = pressed($('hold'));
+    if (pressed($('mode'))) {
+      g.fillStyle = C.main;
+      for (let b = -17; b <= 13; b++) {
+        const f = 1000 * 2 ** (b / 3), a = f * 2 ** (-1 / 6), z = f * 2 ** (1 / 6);
+        let sum = 0;
+        // Anteil jeder FFT-Linie am Band, damit auch die schmalen Bassbänder stimmen
+        for (let i = Math.floor(a / step); i <= Math.ceil(z / step) && i < data.length; i++) {
+          const part = Math.min(z, (i + .5) * step) - Math.max(a, (i - .5) * step);
+          if (part > 0) sum += 10 ** (data[i] / 10) * part / step;
+        }
+        const db = 10 * Math.log10(sum + 1e-20);
+        if (!frozen) bandPeaks[b + 17] = Math.max(db, bandPeaks[b + 17] ?? -200);
+        const x0 = Math.max(L, X(a)) + 1.5, x1 = Math.min(R, X(z)) - 1.5;
+        g.fillRect(x0, Y(db), x1 - x0, B - Y(db));
+        if (hold) { g.fillStyle = C.peak; g.fillRect(x0, Y(bandPeaks[b + 17]) - 1, x1 - x0, 2); g.fillStyle = C.main; }
+      }
+    } else {
+      const at = (arr, x) => {
+        const i0 = F(x) / step, i1 = F(x + 1) / step;
+        if (i1 - i0 < 1) { const i = Math.floor(i0), k = i0 - i, u = Math.max(-200, arr[i]), v = Math.max(-200, arr[i + 1] ?? -200); return u + (v - u) * k; }
+        let m = -200;
+        for (let i = Math.floor(i0); i < i1 && i < arr.length; i++) m = Math.max(m, arr[i]);
+        return m;
+      };
+      const line = arr => { g.beginPath(); for (let x = L; x <= R; x++) g.lineTo(x, Y(at(arr, x))); };
+      line(data); g.lineTo(R, B); g.lineTo(L, B); g.closePath();
+      g.fillStyle = C.soft; g.fill();
+      line(data); g.strokeStyle = C.main; g.lineWidth = 2; g.stroke();
+      if (hold) { line(peaks); g.strokeStyle = C.peak; g.lineWidth = 1; g.stroke(); }
+    }
+  }
+  if (mouse !== null && mouse >= L && mouse <= R) {
+    g.strokeStyle = C.peak; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(mouse, T); g.lineTo(mouse, B); g.stroke();
+    $('cursor').textContent = fmt(F(mouse));
+  } else $('cursor').textContent = '';
+}
+
+$('go').onclick = () => running ? stop('Gestoppt.') : start($('dev').value);
+$('dev').onchange = () => start($('dev').value);
+$('chan').onchange = () => { if (running) connectChannel(); };
+const view = terz => { $('mode').setAttribute('aria-pressed', terz); $('curve').setAttribute('aria-pressed', !terz); };
+$('mode').onclick = () => view(true);
+$('curve').onclick = () => view(false);
+for (const id of ['hold', 'freeze']) $(id).onclick = e => {
+  e.currentTarget.setAttribute('aria-pressed', !pressed(e.currentTarget));
+  if (id === 'hold') resetPeaks();
+};
+cv.onpointerdown = cv.onpointermove = e => mouse = e.offsetX;
+cv.onpointerleave = () => mouse = null;
+requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
