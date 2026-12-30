@@ -282,7 +282,7 @@ try {
 
 function saveCart(changed = true) {
   if (changed) cart.requestId = null;
-  localStorage.setItem('bar_cart', JSON.stringify(cart));
+  try { localStorage.setItem('bar_cart', JSON.stringify(cart)); } catch (e) { /* Speicher gesperrt: Korb gilt bis zum Neuladen */ }
   drawCart();
 }
 function findVariant(id) {
